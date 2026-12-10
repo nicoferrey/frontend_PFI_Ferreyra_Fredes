@@ -35,6 +35,7 @@ import {
   type BackendNotification,
   type NotificationType,
   type NotificationSeverity,
+  NOTIFICATION_LABELS,
 } from '@/lib/api';
 
 export interface BreadcrumbItem {
@@ -63,12 +64,12 @@ interface TopbarProps {
 
 // Map backend notification type to UI label and icon
 const notificationTypeConfig: Record<NotificationType, { label: string; icon: typeof Bell; color: string }> = {
-  rainfall_forecast: { label: 'Lluvia próxima', icon: CloudRain, color: 'text-sky-600' },
-  irrigation: { label: 'Recomendación de riego', icon: Droplets, color: 'text-water-600' },
-  water_stress: { label: 'Estrés hídrico', icon: AlertTriangle, color: 'text-amber-600' },
-  frost: { label: 'Riesgo de helada', icon: Thermometer, color: 'text-blue-600' },
-  high_et0: { label: 'Alta demanda hídrica', icon: Sun, color: 'text-orange-600' },
-  ndvi_drop: { label: 'Caída de NDVI', icon: Leaf, color: 'text-rose-600' },
+  rainfall_forecast: { label: NOTIFICATION_LABELS.rainfall_forecast, icon: CloudRain, color: 'text-sky-600' },
+  irrigation: { label: NOTIFICATION_LABELS.irrigation, icon: Droplets, color: 'text-water-600' },
+  water_stress: { label: NOTIFICATION_LABELS.water_stress, icon: AlertTriangle, color: 'text-amber-600' },
+  frost: { label: NOTIFICATION_LABELS.frost, icon: Thermometer, color: 'text-blue-600' },
+  high_et0: { label: NOTIFICATION_LABELS.high_et0, icon: Sun, color: 'text-orange-600' },
+  ndvi_drop: { label: NOTIFICATION_LABELS.ndvi_drop, icon: Leaf, color: 'text-rose-600' },
 };
 
 // Map severity to dot color

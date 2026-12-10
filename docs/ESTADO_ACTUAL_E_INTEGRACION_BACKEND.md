@@ -725,7 +725,8 @@ priorityReason:
   final_recommendation o explanation.user_explanation
 
 pumpingWindow:
-  por ahora mantener valor fijo de UI hasta crear agente/heuristica de ventana
+  no hay ventana operativa. La UI dice la regla de publicación de la lámina:
+  balance de hoy o de ayer, validación segura y snapshot no vencido.
 ```
 
 Limitacion actual:
@@ -882,7 +883,7 @@ Estas cosas no conviene prometer como terminadas todavia:
 - Persistencia de eventos de riego desde el frontend.
 - Endpoint de historial hidrico listo para graficar series `timeline`.
 - Forecast futuro de clima.
-- Agente de ventana horaria de bombeo.
+- La ventana operativa (horario, viento, tarifa, restricción del equipo) no forma parte del modelo.
 - Notificaciones WhatsApp reales.
 - Asociar ejecuciones de agentes a usuario/lote con permisos de usuario.
 - Usar consenso Open-Meteo/NASA POWER dentro del `SupervisorAgent`. Hoy el

@@ -39,7 +39,11 @@ export async function POST(request: NextRequest) {
   }
   const payload = { ...body, latitude: field.center_latitude, longitude: field.center_longitude,
     geometry_geojson: field.geometry_geojson, crop_name: field.crop_type || 'cultivo generico',
+    phenological_stage: field.phenological_stage || null,
+    sowing_date: field.sowing_date || null,
+    emergence_date: field.emergence_date || null,
     irrigation_system: field.irrigation_system };
+  delete payload.crop_coefficient;
   let response;
   try {
     response = await fetch(`${backendUrl()}/agents/weather/compare`, {

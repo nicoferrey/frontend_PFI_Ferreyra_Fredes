@@ -653,7 +653,14 @@ export interface FieldAgentSnapshot {
   generated_at: string;
   created_at: string;
   updated_at: string;
+  balance_date?: string | null;
+  balance_is_today?: boolean;
   is_stale?: boolean;
+  current_kc?: number | null;
+  current_kc_source?: string | null;
+  current_cycle_day?: number | null;
+  current_kc_stage?: string | null;
+  current_kc_stage_inferred?: string | null;
 }
 
 export interface FieldAgentSnapshotRefreshPayload {
@@ -672,7 +679,9 @@ export interface AnalyzeIrrigationPayload {
   date_from: string;
   date_to: string;
   crop_name: string;
-  crop_coefficient?: number;
+  phenological_stage?: string | null;
+  sowing_date?: string | null;
+  emergence_date?: string | null;
   source?: string | null;
   effective_precipitation_ratio?: number;
   initial_available_water_mm?: number;
@@ -702,7 +711,9 @@ export interface WeatherComparePayload {
   primary_source?: string | null;
   external_sources?: Array<'OPEN_METEO' | 'NASA_POWER'>;
   crop_name: string;
-  crop_coefficient?: number;
+  phenological_stage?: string | null;
+  sowing_date?: string | null;
+  emergence_date?: string | null;
   effective_precipitation_ratio?: number;
   initial_available_water_mm?: number;
   irrigation_applied_mm?: number;
@@ -717,7 +728,6 @@ interface AgentPayloadOptions {
   dateTo?: string | Date;
   ndviDateFrom?: string | Date | null;
   ndviDateTo?: string | Date | null;
-  cropCoefficient?: number;
   effectivePrecipitationRatio?: number;
   initialAvailableWaterMm?: number;
   irrigationAppliedMm?: number;
@@ -727,63 +737,6 @@ interface AgentPayloadOptions {
   useNdviForKc?: boolean;
   maxNdviAgeDays?: number;
 }
-
-const DEFAULT_CROP_COEFFICIENT_BY_CROP: Record<string, number> = {
-  maiz: 1.2,
-  corn: 1.2,
-  soja: 1.15,
-  soy: 1.15,
-  soybean: 1.15,
-  trigo: 1.15,
-  wheat: 1.15,
-  cebada: 1.15,
-  barley: 1.15,
-  avena: 1.15,
-  oats: 1.15,
-  sorgo: 1.05,
-  sorghum: 1.05,
-  arroz: 1.2,
-  rice: 1.2,
-  girasol: 1.1,
-  sunflower: 1.1,
-  algodon: 1.17,
-  cotton: 1.17,
-  mani: 1.15,
-  peanut: 1.15,
-  groundnut: 1.15,
-  'cana de azucar': 1.25,
-  sugarcane: 1.25,
-  alfalfa: 0.95,
-  papa: 1.15,
-  potato: 1.15,
-  tomate: 1.15,
-  tomato: 1.15,
-  cebolla: 1.05,
-  onion: 1.05,
-  poroto: 1.15,
-  bean: 1.15,
-  arveja: 1.15,
-  pea: 1.15,
-  garbanzo: 1.15,
-  chickpea: 1.15,
-  lenteja: 1.1,
-  lentil: 1.1,
-  colza: 1.08,
-  canola: 1.08,
-  rapeseed: 1.08,
-  lino: 1.1,
-  flax: 1.1,
-  vid: 0.7,
-  grape: 0.7,
-  citrus: 0.7,
-  citricos: 0.7,
-  limon: 0.7,
-  naranja: 0.7,
-  mandarina: 0.7,
-  olivo: 0.7,
-  olive: 0.7,
-  pastura: 0.95,
-};
 
 function toIsoDate(value: string | Date): string {
   if (typeof value === 'string') return value.slice(0, 10);
@@ -807,20 +760,6 @@ function buildDateRange(options: AgentPayloadOptions = {}) {
 
 function normalizeCropName(field: FieldItem): string {
   return field.crop_type?.trim() || 'cultivo generico';
-}
-
-function normalizeCropKey(cropName: string): string {
-  return cropName
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase()
-    .replace(/[_-]/g, ' ');
-}
-
-function getCropCoefficient(field: FieldItem, override?: number): number {
-  if (typeof override === 'number') return override;
-  return DEFAULT_CROP_COEFFICIENT_BY_CROP[normalizeCropKey(normalizeCropName(field))] || 1;
 }
 
 function getIrrigationEfficiency(field: FieldItem, override?: number | null): number | null {
@@ -866,7 +805,9 @@ function buildCommonAgentPayload(field: FieldItem, options: AgentPayloadOptions 
     date_from: dateFrom,
     date_to: dateTo,
     crop_name: normalizeCropName(field),
-    crop_coefficient: options.cropCoefficient,
+    phenological_stage: field.phenological_stage || null,
+    sowing_date: field.sowing_date || null,
+    emergence_date: field.emergence_date || null,
     effective_precipitation_ratio: options.effectivePrecipitationRatio ?? 0.8,
     // Unknown water is omitted; it is not a measurement of an empty profile.
     // Persisted field analyses resolve initialization in the backend's history.
@@ -1008,6 +949,9 @@ export interface HydricHistoryDay {
   ndvi_source_date?: string | null;
   kc?: number;
   kc_source?: string;
+  cycle_day?: number | null;
+  kc_stage?: string | null;
+  kc_stage_inferred?: string | null;
   under_stress?: boolean;
   depletion_fraction_p?: number;
   rain_source: 'manual' | 'open_meteo' | 'nasa_power' | 'none';
@@ -1030,6 +974,48 @@ export interface ReportsSummary {
     total_evapotranspiration_etc_mm: number;
     days_under_stress_raw: number;
     water_efficiency_index: number;
+    total_recommended_gross_mm?: number | null;
+    published_recommendation_days?: number | null;
+    days_with_registered_irrigation?: number | null;
+  };
+  total_recommended_gross_mm?: number | null;
+  published_recommendation_days?: number | null;
+  days_with_registered_irrigation?: number | null;
+}
+
+export interface RecommendationFollowupDay {
+  date: string;
+  recommended_mm: number | null;
+  applied_mm: number | null;
+  difference_mm: number | null;
+  under_stress: boolean | null;
+  irrigation_registered: boolean;
+  urgency?: string | null;
+  action?: string | null;
+  supervisor_run_id?: string | null;
+}
+
+function nullableFollowupMm(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function normalizeFollowupDay(raw: Record<string, unknown>): RecommendationFollowupDay | null {
+  const date = typeof raw.date === 'string' ? raw.date.slice(0, 10) : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const irrigationRegistered = raw.irrigation_registered === true;
+  const applied = nullableFollowupMm(raw.applied_mm);
+  return {
+    date,
+    recommended_mm: nullableFollowupMm(raw.recommended_mm),
+    applied_mm: applied ?? (irrigationRegistered ? null : 0),
+    difference_mm: nullableFollowupMm(raw.difference_mm),
+    under_stress: raw.under_stress === true ? true : raw.under_stress === false ? false : null,
+    irrigation_registered: irrigationRegistered,
+    urgency: typeof raw.urgency === 'string' ? raw.urgency : null,
+    action: typeof raw.action === 'string' ? raw.action : null,
+    supervisor_run_id: typeof raw.supervisor_run_id === 'string' ? raw.supervisor_run_id : null,
   };
 }
 
@@ -1159,6 +1145,37 @@ export async function getHydricHistoryApi(
   const data = await res.json();
   if (!Array.isArray(data)) throw new Error('El historial hídrico recibido no es válido.');
   return data;
+}
+
+export async function getRecommendationFollowupApi(
+  fieldId: string | number,
+  dateFrom: string,
+  dateTo: string
+): Promise<RecommendationFollowupDay[]> {
+  const res = await apiFetch(
+    `/api/v1/fields/${fieldId}/recommendation-followup?date_from=${dateFrom}&date_to=${dateTo}`
+  );
+  if (!res.ok) throw new Error('No se pudo cargar el seguimiento de la lámina.');
+  const data = await res.json();
+  const rows = Array.isArray(data) ? data : data?.items ?? data?.days;
+  if (!Array.isArray(rows)) throw new Error('El seguimiento de la lámina recibido no es válido.');
+  return rows
+    .map((row) => normalizeFollowupDay(row && typeof row === 'object' ? row : {}))
+    .filter((row): row is RecommendationFollowupDay => row !== null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function reportFollowupTotals(summary: ReportsSummary | null): {
+  totalRecommended: number | null | undefined;
+  publishedDays: number | null | undefined;
+  irrigationDays: number | null | undefined;
+} {
+  const metrics = summary?.metrics;
+  return {
+    totalRecommended: metrics?.total_recommended_gross_mm ?? summary?.total_recommended_gross_mm,
+    publishedDays: metrics?.published_recommendation_days ?? summary?.published_recommendation_days,
+    irrigationDays: metrics?.days_with_registered_irrigation ?? summary?.days_with_registered_irrigation,
+  };
 }
 
 export async function getReportsSummaryApi(
@@ -1425,6 +1442,19 @@ export type NotificationType =
   | 'frost'
   | 'high_et0'
   | 'ndvi_drop';
+
+/** Same labels as the notifications inbox. */
+export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
+  rainfall_forecast: 'Lluvia próxima',
+  irrigation: 'Recomendación de riego',
+  water_stress: 'Estrés hídrico',
+  frost: 'Riesgo de helada',
+  high_et0: 'Alta demanda hídrica',
+  ndvi_drop: 'Caída de NDVI',
+};
+
+export const LAMINA_PUBLICATION_RULE =
+  'Se publica lámina solo con balance de hoy o de ayer, validación segura y snapshot no vencido.';
 
 export type NotificationSeverity = 'info' | 'warning' | 'critical';
 

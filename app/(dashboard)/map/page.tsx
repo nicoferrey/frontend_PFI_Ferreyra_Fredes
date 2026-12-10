@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Sparkles } from 'lucide-react';
 import { fieldDateTimeIso } from '@/lib/field-dates';
-import { useDashboard, formatDate, formatMetric } from '../context';
+import { useDashboard, formatMetric } from '../context';
 import { LotDetailView } from '@/components/lot-detail-view';
 import { DashboardMapLayer } from '@/components/dashboard-map';
 import { PageHeader } from '@/components/page-header';
@@ -12,7 +12,6 @@ import { HeaderButton } from '@/components/header-button';
 import { CustomDialog } from '@/components/custom-dialog';
 import {
   createIrrigationEventApi,
-  refreshFieldAgentSnapshotApi,
   getFieldAgentSnapshotApi
 } from '@/lib/api';
 
@@ -33,14 +32,11 @@ export default function DashboardMapPage() {
     rawCustomPolygons,
     setFieldSnapshots,
     isRefreshingAgents,
-    setIsRefreshingAgents,
     agentRefreshError,
     historyLoadError,
-    setAgentRefreshError,
     setHistoryReloadTrigger,
+    refreshAgentSnapshots,
     realHistory,
-    dateFrom,
-    dateTo
   } = useDashboard();
 
   // Custom Dialog State for alerts
@@ -79,6 +75,9 @@ export default function DashboardMapPage() {
           ndvi: day.ndvi,
           kc: day.kc,
           kc_source: day.kc_source,
+          cycle_day: day.cycle_day,
+          kc_stage: day.kc_stage,
+          kc_stage_inferred: day.kc_stage_inferred,
           under_stress: day.under_stress,
           rain_source: day.rain_source,
         };
@@ -129,31 +128,14 @@ export default function DashboardMapPage() {
       });
 
       if (res.ok) {
-        // Trigger history reload
         setHistoryReloadTrigger((prev: number) => prev + 1);
-
-        // Force a snapshot refresh so the agents compute new values
-        setIsRefreshingAgents(true);
-        const refreshRes = await refreshFieldAgentSnapshotApi(lotId, {
-          force: true,
-          date_from: dateFrom,
-          date_to: dateTo,
-        });
-        if (refreshRes.ok) {
+        const snap = await getFieldAgentSnapshotApi(lotId);
+        if (snap) {
           setFieldSnapshots((prev: any) => ({
             ...prev,
-            [lotId]: refreshRes.data,
+            [lotId]: snap,
           }));
-        } else {
-          const snap = await getFieldAgentSnapshotApi(lotId);
-          if (snap) {
-            setFieldSnapshots((prev: any) => ({
-              ...prev,
-              [lotId]: snap,
-            }));
-          }
         }
-        setIsRefreshingAgents(false);
       } else {
         console.error('Failed to create irrigation event in backend:', res.data);
         throw new Error('No se pudo registrar el riego: ' + (typeof res.data?.detail === 'string' ? res.data.detail : 'Revisá tus permisos o conexión.'));
@@ -161,30 +143,6 @@ export default function DashboardMapPage() {
     } else {
       throw new Error('El lote no está registrado o no está disponible para tu cuenta.');
     }
-  };
-
-  const handleRefreshSelectedAgents = async () => {
-    if (!selectedField) return;
-
-    setIsRefreshingAgents(true);
-    setAgentRefreshError(null);
-
-    const result = await refreshFieldAgentSnapshotApi(selectedField.id, {
-      force: true,
-      date_from: dateFrom,
-      date_to: dateTo,
-    });
-
-    if (result.ok) {
-      setFieldSnapshots((prev: any) => ({
-        ...prev,
-        [String(selectedField.id)]: result.data,
-      }));
-    } else {
-      setAgentRefreshError(result.data?.detail || 'No se pudo actualizar el análisis MAS del lote.');
-    }
-
-    setIsRefreshingAgents(false);
   };
 
   const activeLayerCopy = {
@@ -244,22 +202,19 @@ export default function DashboardMapPage() {
                 variant="primary"
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 disabled={isRefreshingAgents}
-                onClick={handleRefreshSelectedAgents}
+                onClick={refreshAgentSnapshots}
               >
-                {isRefreshingAgents ? 'Actualizando...' : selectedSnapshot ? 'Actualizar agentes' : 'Cargar agentes'}
+                {isRefreshingAgents ? 'Recalculando...' : 'Recalcular'}
               </HeaderButton>
             )}
 
-            {/* Compact 2-line mini badge card (Exact h-10 matching button height) */}
             <div className="flex h-10 flex-col justify-center rounded-2xl border border-slate-200/90 bg-white/90 px-3.5 shadow-2xs backdrop-blur-sm text-right leading-tight">
               <span className="text-xs font-extrabold text-slate-950">
                 {selectedLot?.name || 'Lote N/A'}
               </span>
-              {selectedSnapshot && (
-                <span className="text-[10px] font-semibold text-emerald-700 font-mono">
-                  Snapshot: {formatDate(selectedSnapshot.generated_at)}
-                </span>
-              )}
+              <span className={`text-[10px] font-semibold font-mono ${selectedLot?.hydricStateIsCurrent ? 'text-emerald-700' : 'text-slate-500'}`}>
+                {selectedLot?.balanceLabel ?? 'Sin cálculo de balance'}
+              </span>
             </div>
           </div>
         }
@@ -333,6 +288,7 @@ export default function DashboardMapPage() {
                     <span className="text-sm font-bold text-white">{lot.name}</span>
                   </div>
                   <p className="text-xs text-slate-300 mt-1">{lot.crop} &bull; {lot.areaHa} ha</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">{lot.balanceLabel ?? 'Sin cálculo de balance'}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${statusClass}`}>
                       Riego: {lot.hydricStatus}

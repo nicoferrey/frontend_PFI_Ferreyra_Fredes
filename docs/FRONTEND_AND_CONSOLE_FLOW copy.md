@@ -698,7 +698,7 @@ warning
 critical
 ```
 
-Mapeo sugerido en UI:
+Mapeo en el inbox (el frontend usa estas etiquetas, no otras):
 
 - `rainfall_forecast` → Lluvia próxima
 - `irrigation` → Recomendación de riego
@@ -707,6 +707,14 @@ Mapeo sugerido en UI:
 - `high_et0` → Alta demanda hídrica
 - `ndvi_drop` → Caída de NDVI
 - `info` / `warning` / `critical` → color del badge
+
+Esas seis alertas son las que el scan calcula. La ventana operativa no forma
+parte del modelo: no hay horario de riego, viento, tarifa eléctrica ni
+restricción del equipo. La lámina se publica solo con balance de hoy o de
+ayer, validación segura y snapshot no vencido.
+
+La “ventana de 24 h” de más abajo es la sesión de WhatsApp para texto libre.
+No es una ventana de riego.
 
 `whatsapp_status`:
 

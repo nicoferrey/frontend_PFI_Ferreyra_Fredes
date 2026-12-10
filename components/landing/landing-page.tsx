@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/lib/auth-context';
+import { NOTIFICATION_LABELS } from '@/lib/api';
 import { Reveal } from '@/components/landing/reveal';
 import {
   LandingFooter,
@@ -43,6 +44,15 @@ const LandingHeroMap = dynamic(
     ),
   }
 );
+
+const INBOX_ALERTS = [
+  NOTIFICATION_LABELS.water_stress,
+  NOTIFICATION_LABELS.ndvi_drop,
+  NOTIFICATION_LABELS.frost,
+  NOTIFICATION_LABELS.rainfall_forecast,
+  NOTIFICATION_LABELS.high_et0,
+  NOTIFICATION_LABELS.irrigation,
+].join(', ');
 
 const FEATURES = [
   {
@@ -84,7 +94,7 @@ const FEATURES = [
     icon: MessageSquareText,
     title: 'Alertas operativas',
     description:
-      'Estrés hídrico, caída de NDVI, heladas y ventanas de riego llegan al tablero y por WhatsApp cuando importa.',
+      `${INBOX_ALERTS} llegan al inbox del tablero y, si hay WhatsApp, también al teléfono.`,
     iconBox: 'from-water-500 to-sky-500',
   },
 ];
@@ -103,14 +113,14 @@ const STEPS = [
   {
     step: '03',
     title: 'Regá con prioridad',
-    description: 'El tablero te dice qué lote atender, cuánta lámina aplicar y en qué ventana energética conviene.',
+    description: 'El tablero indica qué lote atender y la lámina, cuando el balance de hoy o de ayer está validado y el snapshot no está vencido.',
   },
 ];
 
 const TESTIMONIALS = [
   {
     quote:
-      'Pasamos de regar “por costumbre” a tener una lámina diaria por lote. En la campaña de maíz ahorramos dos riegos enteros sin perder rendimiento.',
+      'Pasamos de regar por costumbre a mirar la lámina de cada lote antes de decidir.',
     name: 'Mariana López',
     role: 'Administradora · Establecimiento El Juncal',
     place: 'Valle Inferior, Río Negro',
@@ -210,7 +220,7 @@ const FAQS = [
   },
   {
     q: '¿Cómo llegan las alertas?',
-    a: 'Al tablero en tiempo real y, si cargás un WhatsApp, también al teléfono: estrés hídrico, caída de NDVI, heladas, alta demanda (ET₀) y ventanas de riego sugeridas.',
+    a: `Al inbox del tablero y, si cargás un WhatsApp, también al teléfono: ${INBOX_ALERTS}.`,
   },
   {
     q: '¿Puedo cancelar o cambiar de plan cuando quiera?',
@@ -262,7 +272,7 @@ export function LandingPage() {
               </h1>
               <p className="hero-enter max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base" style={{ animationDelay: '160ms' }}>
                 AgroMAS combina satélite Sentinel-2, balance hídrico FAO-56 y un sistema multi-agente para
-                decirte qué lote regar, cuándo y con qué lámina. Nacido en el Valle Inferior del Río Negro.
+                decirte qué lote atender y con qué lámina. Nacido en el Valle Inferior del Río Negro.
               </p>
               <div className="hero-enter flex flex-col gap-3 sm:flex-row sm:items-center" style={{ animationDelay: '240ms' }}>
                 <Link

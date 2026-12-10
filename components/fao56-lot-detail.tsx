@@ -15,6 +15,8 @@ import {
 } from 'recharts';
 import { AlertTriangle, Droplets, Leaf, TimerReset, Waves, Clock, Sparkles } from 'lucide-react';
 import { useDashboard, formatMetric } from '@/app/(dashboard)/context';
+import { LAMINA_PUBLICATION_RULE } from '@/lib/api';
+import { describeTimelineKc } from '@/lib/kc';
 
 const scaleOptions = ['7 días', '14 días', '30 días'];
 
@@ -51,6 +53,9 @@ export function Fao56LotDetail() {
           ndvi: day.ndvi,
           kc: day.kc,
           kc_source: day.kc_source,
+          cycle_day: day.cycle_day,
+          kc_stage: day.kc_stage,
+          kc_stage_inferred: day.kc_stage_inferred,
           under_stress: day.under_stress,
           rain_source: day.rain_source
         };
@@ -80,6 +85,9 @@ export function Fao56LotDetail() {
       ndvi: item.ndvi,
       kc: item.kc,
       kc_source: item.kc_source,
+      cycle_day: item.cycle_day,
+      kc_stage: item.kc_stage,
+      kc_stage_inferred: item.kc_stage_inferred,
       under_stress: item.under_stress,
       rain_source: item.rain_source
     }));
@@ -89,8 +97,10 @@ export function Fao56LotDetail() {
   const dynamicRecommendations = useMemo(() => {
     if (!lot) return [];
     
-    const summary = selectedSnapshot?.analyze_response?.recommendation?.summary || 'Sin recomendación agronómica validada disponible.';
-    const window = 'Sin ventana operativa validada. No se estiman horarios ni tarifas.';
+    const summary = lot.isRecommendationPublishable
+      ? (selectedSnapshot?.analyze_response?.recommendation?.summary || 'Sin recomendación agronómica validada disponible.')
+      : 'Sin datos. No hay una lámina vigente: el balance no es de hoy o el cálculo tiene más de 6 horas.';
+    const publicationRule = LAMINA_PUBLICATION_RULE;
     const ndviText = lot.ndviCurrent === null ? 'Sin dato satelital disponible.' :
       'NDVI observado: ' + formatMetric(lot.ndviCurrent, 2) + '. Este índice no confirma estrés hídrico por sí solo.';
 
@@ -106,8 +116,8 @@ export function Fao56LotDetail() {
         icon: AlertTriangle
       },
       {
-        title: 'Ventana Operativa Eléctrica',
-        text: window,
+        title: 'Publicación de la lámina',
+        text: publicationRule,
         tone: 'border-cyan-400/30 bg-cyan-400/10 text-cyan-50',
         icon: Clock
       },
@@ -202,10 +212,8 @@ export function Fao56LotDetail() {
                               <p className="text-emerald-400 font-semibold">Agua Útil (AU): {data.current} mm</p>
                               <p className="text-amber-400 font-semibold">Déficit (Dr): {data.depletion} mm</p>
                               <p className="text-sky-300">Umbral RAW: {data.raw} mm</p>
-                              {data.kc ? (
-                                <p className="text-slate-300">
-                                  Kc: {data.kc} {data.kc_source ? `(${data.kc_source})` : ''}
-                                </p>
+                              {describeTimelineKc(data) ? (
+                                <p className="text-slate-300">{describeTimelineKc(data)}</p>
                               ) : null}
                               {data.irrigation_mm ? (
                                 <p className="text-cyan-300 font-bold mt-1 bg-cyan-500/20 px-2 py-0.5 rounded">

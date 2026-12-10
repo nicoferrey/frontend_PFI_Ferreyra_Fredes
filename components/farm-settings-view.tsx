@@ -137,7 +137,6 @@ export function FarmSettingsView({ fields, onOpenWizard }: FarmSettingsViewProps
   // Farm General Settings
   const [farmName, setFarmName] = useState(currentFarm?.name || 'Establecimiento AgroMAS Central');
   const [whatsappAlertsEnabled, setWhatsappAlertsEnabled] = useState(true);
-  const [nightTariffOnly, setNightTariffOnly] = useState(true);
   const [deficitAlertThreshold, setDeficitAlertThreshold] = useState<number>(40);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState(false);
 
@@ -782,26 +781,6 @@ export function FarmSettingsView({ fields, onOpenWizard }: FarmSettingsViewProps
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
-            </div>
-
-            {/* Toggle Tarifa Nocturna */}
-            <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <div className="space-y-0.5 max-w-sm">
-                <span className="font-bold text-slate-900 block">Optimización Energética (Ventana Nocturna)</span>
-                <p className="text-[11px] text-slate-500">
-                  Recomendar encendido de bombas preferentemente en tarifa valle (23:00 a 06:00 hs).
-                </p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={nightTariffOnly}
-                  disabled={!currentUserIsDueño}
-                  onChange={(e) => setNightTariffOnly(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-water-600"></div>
               </label>
             </div>
 

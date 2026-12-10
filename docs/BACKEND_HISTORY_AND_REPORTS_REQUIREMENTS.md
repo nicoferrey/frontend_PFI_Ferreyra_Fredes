@@ -34,7 +34,7 @@ CREATE TABLE irrigation_events (
   "applied_at": "2026-08-15T06:00:00Z",
   "amount_mm": 18.0,
   "method": "Pivote Central",
-  "notes": "Riego nocturno optimizado según ventana sugerida por MAS."
+  "notes": "Riego registrado por el operador."
 }
 ```
 * **Response (201 Created):**
@@ -45,7 +45,7 @@ CREATE TABLE irrigation_events (
   "applied_at": "2026-08-15T06:00:00Z",
   "amount_mm": 18.0,
   "method": "Pivote Central",
-  "notes": "Riego nocturno optimizado según ventana sugerida por MAS.",
+  "notes": "Riego registrado por el operador.",
   "registered_by": 2,
   "created_at": "2026-08-15T17:58:00Z"
 }

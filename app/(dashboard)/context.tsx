@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { fieldDateString, shiftFieldDate } from '@/lib/field-dates';
+import { fieldDateString, formatBalanceStamp, shiftFieldDate } from '@/lib/field-dates';
 import {
   FieldAgentSnapshot,
   FieldItem,
@@ -11,7 +11,8 @@ import {
   getHydricHistoryApi,
   HydricHistoryDay,
   FieldTeamMember,
-  getTeamMembersApi
+  getTeamMembersApi,
+  LAMINA_PUBLICATION_RULE,
 } from '@/lib/api';
 
 export interface LotHydricData {
@@ -24,6 +25,7 @@ export interface LotHydricData {
   hydricStatus: 'Normal' | 'Atencion' | 'Critico' | 'Sin datos';
   hydricStateDate: string | null;
   hydricStateIsCurrent: boolean;
+  balanceLabel: string | null;
   isRecommendationPublishable: boolean;
   warnings: string[];
   deficitDr_mm: number | null;
@@ -43,6 +45,10 @@ export interface LotHydricData {
   ndviSceneId?: string | null;
   usesEstimatedAgronomicData?: boolean;
   kcSatellite: number | null;
+  kcSource: string | null;
+  kcCycleDay: number | null;
+  kcStage: string | null;
+  kcStageInferred: string | null;
   irrigationPriority: 'Alta' | 'Media' | 'Baja' | 'Sin datos';
   priorityReason: string;
   pumpingWindow: string;
@@ -64,6 +70,9 @@ export interface LotHydricData {
     ndvi?: number;
     kc?: number;
     kc_source?: string;
+    cycle_day?: number | null;
+    kc_stage?: string | null;
+    kc_stage_inferred?: string | null;
     under_stress?: boolean;
     rain_source?: string;
   }[];
@@ -73,6 +82,26 @@ export type MenuTab = 'dashboard' | 'mapa_lotes' | 'historial' | 'asistente_ia' 
 
 export function nullableNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function firstNumber(...values: unknown[]): number | null {
+  for (const value of values) {
+    const parsed = nullableNumber(value);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function firstText(...values: unknown[]): string | null {
+  for (const value of values) {
+    const parsed = textOrNull(value);
+    if (parsed) return parsed;
+  }
+  return null;
 }
 
 export function formatMetric(value: number | null | undefined, digits = 1): string {
@@ -85,6 +114,26 @@ export function formatDate(value: string | undefined, fallback = '-'): string {
   return year && month && day ? day + '/' + month + '/' + year : fallback;
 }
 
+export function isLaminaSnapshotFresh(
+  snapshot: FieldAgentSnapshot | null | undefined,
+  evidenceDate?: string | null,
+  analyzeDateTo?: string | null,
+): boolean {
+  if (!snapshot || snapshot.is_stale === true) return false;
+  const today = fieldDateString();
+  const yesterday = shiftFieldDate(today, -1);
+  const balanceDate = typeof snapshot.balance_date === 'string' ? snapshot.balance_date.slice(0, 10) : null;
+  if (snapshot.balance_is_today === true || balanceDate === today || balanceDate === yesterday) return true;
+  if (snapshot.balance_is_today == null && balanceDate == null) {
+    const stateDate = evidenceDate?.slice(0, 10);
+    const dateTo = analyzeDateTo?.slice(0, 10);
+    const recentState = stateDate === today || stateDate === yesterday;
+    const recentAnalysis = !dateTo || dateTo === today || dateTo === yesterday;
+    return recentState && recentAnalysis;
+  }
+  return false;
+}
+
 export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAgentSnapshot | null): LotHydricData {
   const analyze = snapshot?.analyze_response || {};
   const recommendation = analyze.recommendation || {};
@@ -95,7 +144,6 @@ export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAge
   const weatherMetrics = weather.status === 'NO_DATA' ? {} : weather.metrics || {};
   const ndviContext = analyze.ndvi_context || {};
   const ndviMetrics = ndviContext.status === 'NO_DATA' ? {} : ndviContext.metrics || {};
-  const kcContext = analyze.crop_coefficient_context || {};
   // The interval deficit is not root-zone Dr. Only use persisted FAO-56
   // evidence, including its real AFD; never assume p=0.5 or TAW=100 here.
   const evidence = recommendation.evidence || {};
@@ -111,8 +159,8 @@ export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAge
     : null;
   const hasHydricState = deficit !== null && afd !== null && taw !== null;
   const stateDate = typeof evidence.hydric_state_date === 'string' ? evidence.hydric_state_date : null;
-  const today = fieldDateString();
-  const current = hasHydricState && stateDate === today && analyze.date_to === today && snapshot?.is_stale !== true;
+  const fresh = isLaminaSnapshotFresh(snapshot, stateDate, typeof analyze.date_to === 'string' ? analyze.date_to : null);
+  const current = hasHydricState && fresh;
   const publishable = current && evidence.balance_source === 'PERSISTED_HYDRIC_HISTORY' &&
     analyze.validation?.is_recommendation_safe === true && recommendation.status === 'COMPLETED' &&
     ['IRRIGATE', 'MONITOR', 'NO_IRRIGATION'].includes(analyze.action) &&
@@ -124,8 +172,11 @@ export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAge
   const daysAnalyzed = nullableNumber(metrics.days_analyzed);
   const totalEtc = nullableNumber(metrics.total_etc_mm);
   const totalEt0 = nullableNumber(metrics.total_et0_mm) ?? nullableNumber(weatherMetrics.total_et0_mm);
-  const kc = nullableNumber(evidence.current_kc) ??
-    (kcContext.status !== 'NO_DATA' ? nullableNumber(kcContext.crop_coefficient) : null) ?? nullableNumber(metrics.crop_coefficient);
+  const kc = fresh ? firstNumber(evidence.kc, evidence.current_kc, snapshot?.current_kc) : null;
+  const kcSource = fresh ? firstText(evidence.kc_source, evidence.current_kc_source, snapshot?.current_kc_source) : null;
+  const kcCycleDay = fresh ? firstNumber(evidence.cycle_day, evidence.current_cycle_day, snapshot?.current_cycle_day) : null;
+  const kcStage = fresh ? firstText(evidence.kc_stage, evidence.current_kc_stage, snapshot?.current_kc_stage) : null;
+  const kcStageInferred = fresh ? firstText(evidence.kc_stage_inferred, evidence.current_kc_stage_inferred, snapshot?.current_kc_stage_inferred) : null;
   const ndviCandidate = nullableNumber(ndviMetrics.ndvi_mean);
   const ndvi = ndviCandidate !== null && ndviCandidate >= -1 && ndviCandidate <= 1 ? ndviCandidate : null;
   const usesEstimatedAgronomicData = !field.soil_type || field.soil_type === 'AUTO' ||
@@ -137,13 +188,14 @@ export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAge
     areaHa: field.area_ha || 0, soilType: field.soil_type || 'Auto / estimado',
     irrigationSystem: field.irrigation_system || 'Sin especificar',
     hydricStatus, hydricStateDate: stateDate, hydricStateIsCurrent: current,
+    balanceLabel: formatBalanceStamp(snapshot?.generated_at),
     isRecommendationPublishable: publishable,
     warnings: Array.from(new Set([
       ...(analyze.warnings || []), ...(recommendation.warnings || []),
       ...(analyze.validation?.warnings || []), ...(analyze.validation?.issues || []),
       ...(snapshot?.weather_compare_response?.warnings || []),
-      ...(hasHydricState && !current ? ['El balance disponible es histórico, está obsoleto o carece de fecha verificable; no representa el estado actual.'] : []),
-      ...(!publishable ? ['No hay una recomendación operativa publicable para hoy.'] : []),
+      ...(!fresh ? [LAMINA_PUBLICATION_RULE] : []),
+      ...(fresh && !publishable ? ['No hay una recomendación operativa publicable.'] : []),
     ].filter((warning) => typeof warning === 'string'))),
     deficitDr_mm: deficit,
     recommendedNetIrrigation_mm: publishable ? nullableNumber(recommendationMetrics.recommended_net_irrigation_mm) ?? undefined : undefined,
@@ -158,9 +210,9 @@ export function fieldToLot(field: FieldItem, _index: number, snapshot?: FieldAge
     ndviCloudCoveragePct: nullableNumber(ndviMetrics.cloud_coverage_pct),
     ndviValidPixelCoveragePct: nullableNumber(ndviMetrics.valid_pixel_coverage_pct),
     ndviSceneId: typeof ndviMetrics.sentinel_scene_id === 'string' ? ndviMetrics.sentinel_scene_id : null,
-    usesEstimatedAgronomicData, kcSatellite: kc, irrigationPriority: priority,
+    usesEstimatedAgronomicData, kcSatellite: kc, kcSource, kcCycleDay, kcStage, kcStageInferred, irrigationPriority: priority,
     priorityReason: publishable ? recommendation.summary || 'Balance modelado disponible.' : 'Recomendación operativa no publicable. Revisá los datos y advertencias.',
-    pumpingWindow: 'Sin ventana operativa validada',
+    pumpingWindow: LAMINA_PUBLICATION_RULE,
     // Period totals are not the date/amount of the last actual event.
     lastIrrigationDate: '-', lastIrrigationAmount_mm: null,
     lastRainDate: '-', lastRainAmount_mm: null,
@@ -233,7 +285,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const selectedField = useMemo(() => {
     return auth.currentFields?.find((field) => String(field.id) === selectedLotId) || null;
   }, [auth.currentFields, selectedLotId]);
-  const historyKey = `${auth.user?.id ?? ''}:${selectedField?.id ?? ''}:${dateFrom}:${dateTo}:${historyReloadTrigger}`;
+  const historyKey = `${auth.user?.id ?? ''}:${selectedField?.id ?? ''}:${selectedField?.updated_at ?? ''}:${selectedField?.sowing_date ?? ''}:${selectedField?.emergence_date ?? ''}:${selectedField?.phenological_stage ?? ''}:${dateFrom}:${dateTo}:${historyReloadTrigger}`;
   const realHistory = useMemo(() => loadedHistory?.key === historyKey ? loadedHistory.days : [],
     [loadedHistory, historyKey]);
 
@@ -242,32 +294,27 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return selectedField ? fieldSnapshots[String(selectedField.id)] : null;
   }, [fieldSnapshots, selectedField]);
 
-  // Refresh agent snapshots
+  // Manual recalculation of the selected lot. Opening the dashboard only reads.
   const refreshAgentSnapshots = async () => {
-    if (!auth.currentFields || auth.currentFields.length === 0) return;
+    if (!selectedField) return;
+    const fieldId = selectedField.id;
     setIsRefreshingAgents(true);
     setAgentRefreshError(null);
 
     try {
-      const failures: string[] = [];
-      await Promise.all(
-        auth.currentFields.map(async (field) => {
-          const res = await refreshFieldAgentSnapshotApi(field.id, {
-            force: true,
-            date_from: dateFrom,
-            date_to: dateTo,
-          });
-          if (res.ok && res.data) {
-            setFieldSnapshots((prev) => ({
-              ...prev,
-              [String(field.id)]: res.data,
-            }));
-          } else { failures.push(field.name); }
-        })
-      );
-      if (failures.length) setAgentRefreshError('No se pudieron actualizar: ' + failures.join(', ') + '. Se conserva el último snapshot con su fecha.');
+      const res = await refreshFieldAgentSnapshotApi(fieldId, {
+        force: true,
+        date_from: dateFrom,
+        date_to: dateTo,
+      });
+      if (res.ok && res.data) {
+        setFieldSnapshots((prev) => ({ ...prev, [String(fieldId)]: res.data }));
+      } else {
+        const detail = res.data?.detail;
+        setAgentRefreshError(typeof detail === 'string' ? detail : 'No se pudo recalcular el análisis del lote.');
+      }
     } catch (err) {
-      console.error('Error refreshing agent snapshots:', err);
+      console.error('Error refreshing agent snapshot:', err);
       setAgentRefreshError('Ocurrió un error al contactar a los agentes. Inténtelo de nuevo.');
     } finally {
       setIsRefreshingAgents(false);
@@ -279,13 +326,15 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (auth.isLoading || !auth.currentFields) return;
 
     let isCancelled = false;
-    setFieldSnapshots({});
+    setFieldSnapshots(Object.fromEntries(
+      auth.currentFields.map((field) => [String(field.id), field.agent_snapshot ?? null])
+    ));
     async function loadAllSnapshots() {
       await Promise.all(
         auth.currentFields.map(async (field) => {
-          let snapshot: FieldAgentSnapshot | null = null;
+          let snapshot: FieldAgentSnapshot | null = field.agent_snapshot ?? null;
           try {
-            snapshot = await getFieldAgentSnapshotApi(field.id);
+            snapshot = await getFieldAgentSnapshotApi(field.id) ?? snapshot;
           } catch (err) {
             console.error(`Failed to load snapshot for field ${field.id}:`, err);
           }

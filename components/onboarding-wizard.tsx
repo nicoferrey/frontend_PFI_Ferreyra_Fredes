@@ -1,7 +1,5 @@
 "use client";
 
-import { fieldDateString, shiftFieldDate } from '@/lib/field-dates';
-
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -12,7 +10,7 @@ import {
 } from 'lucide-react';
 import InteractiveOnboardingMap from './interactive-onboarding-map';
 import { CustomDialog } from './custom-dialog';
-import { createFieldApi, updateFieldApi, deleteFieldApi, refreshFieldAgentSnapshotApi } from '@/lib/api';
+import { createFieldApi, updateFieldApi, deleteFieldApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
 interface Lot {
@@ -496,7 +494,6 @@ export default function OnboardingWizard() {
       const existingFieldIds = auth.fields?.map((f) => String(f.id)) || [];
       const currentLotIds = lots.map((l) => String(l.id));
       const deletedFieldIds = existingFieldIds.filter((id) => !currentLotIds.includes(id));
-      const savedFieldIds: Array<string | number> = [];
 
       // Save desired lots first. Failed creation must not delete existing lots.
       for (const [idx, lot] of lots.entries()) {
@@ -536,15 +533,12 @@ export default function OnboardingWizard() {
         const isExisting = lot.persisted || existingFieldIds.includes(String(lot.id));
         if (isExisting) {
           const result = await updateFieldApi(lot.id, payload);
-          if (result.ok) {
-            savedFieldIds.push(result.data?.id || lot.id);
-          } else {
+          if (!result.ok) {
             throw new Error(`No se pudo guardar ${lot.name}: ${formatSaveError(result.data)}`);
           }
         } else {
           const result = await createFieldApi(payload);
           if (result.ok && result.data?.id) {
-            savedFieldIds.push(result.data.id);
             // Keep the persisted ID if a later lot fails, so retry is a PATCH,
             // not a second POST that duplicates the successful first lot.
             setLots((current) => current.map((item) => item.id === lot.id ? { ...item, id: String(result.data.id), persisted: true } : item));
@@ -559,22 +553,6 @@ export default function OnboardingWizard() {
         if (!await deleteFieldApi(idToDelete)) throw new Error('No se pudo eliminar uno de los lotes. No se completó la configuración.');
       }
 
-      const refreshedFields = await auth.refreshProfile();
-      const fieldsToRefresh = savedFieldIds.length > 0 ? savedFieldIds : refreshedFields.map((field) => field.id);
-      const dateTo = fieldDateString();
-      const dateFrom = shiftFieldDate(dateTo, -30);
-
-      await Promise.all(
-        fieldsToRefresh.map((fieldId) =>
-          refreshFieldAgentSnapshotApi(fieldId, {
-            force: true,
-            date_from: dateFrom,
-            date_to: dateTo,
-          }).then((result) => {
-            if (!result.ok) throw new Error('Los lotes se guardaron, pero no se pudo actualizar su análisis. Podés reintentar sin volver a crearlos.');
-          })
-        )
-      );
       await auth.refreshProfile();
       localStorage.setItem('agromas_center', JSON.stringify(center));
       setIsSaved(true);
@@ -601,7 +579,7 @@ export default function OnboardingWizard() {
             {isSaved ? '¡Configuración guardada!' : 'Guardando configuración...'}
           </h2>
           <p className="text-slate-500 mt-3 max-w-md leading-relaxed text-sm">
-            El Agente de Riego AgroMAS está procesando tus lotes con el modelo FAO-56. Cargando interfaz de monitoreo satelital...
+            Los lotes quedaron guardados. El balance anterior quedó vencido y se recalcula al abrir el tablero.
           </p>
         </div>
       )}
@@ -1070,7 +1048,7 @@ export default function OnboardingWizard() {
                           className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-800 shadow-xs focus:outline-none focus:border-cyan-500 transition"
                         />
                         <p className="text-[10px] leading-relaxed text-slate-500">
-                          Día en que el cultivo aparece sobre la superficie; ayuda a estimar la etapa real del ciclo.
+                          Día en que el cultivo aparece sobre la superficie. Si no hay etapa cargada, desde acá arranca la curva FAO-56.
                         </p>
                       </div>
                       <div className="space-y-1.5">
@@ -1102,6 +1080,9 @@ export default function OnboardingWizard() {
                           ))}
                         </select>
                       </div>
+                      <p className="text-[10px] leading-relaxed text-slate-500 md:col-span-2">
+                        Siembra, emergencia y etapa se guardan juntas. Con etapa cargada, esa fija el Kc. Sin etapa, la curva usa la emergencia, o la siembra cuando falta la emergencia. Las duraciones son las de la Tabla 11 de FAO-56 y no están medidas en el lote. Al guardar, la tarjeta anterior queda vencida y el balance se recalcula en la próxima lectura.
+                      </p>
                     </div>
 
                     {/* Irrigation System selector */}

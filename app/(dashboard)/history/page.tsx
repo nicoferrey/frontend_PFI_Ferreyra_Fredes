@@ -32,10 +32,14 @@ import {
   ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
-  FileText
+  FileText,
+  CalendarCheck,
+  ClipboardCheck,
+  Scale
 } from 'lucide-react';
-import { useDashboard, formatMetric } from '../context';
+import { useDashboard, formatDate, formatMetric, isLaminaSnapshotFresh } from '../context';
 import { fieldDateString, shiftFieldDate, fieldDateTimeIso, fieldEventDate, fieldEventTime } from '@/lib/field-dates';
+import { describeTimelineKc } from '@/lib/kc';
 import { useAuth } from '@/lib/auth-context';
 import { CustomSelect, SelectOption } from '@/components/custom-select';
 import { CustomDatePicker } from '@/components/custom-date-picker';
@@ -58,10 +62,31 @@ import {
   updateIrrigationEventApi,
   updateRainfallEventApi,
   exportReportBlobApi,
+  getRecommendationFollowupApi,
+  getReportsSummaryApi,
+  reportFollowupTotals,
   IrrigationEvent,
   NdviHistoryItem,
   RainfallEvent,
+  RecommendationFollowupDay,
+  ReportsSummary,
 } from '@/lib/api';
+
+function publishedMillimeters(value: number | null): string {
+  if (value == null) return '';
+  return value.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function appliedFollowupLabel(day: RecommendationFollowupDay): string {
+  if (day.applied_mm == null) return '';
+  if (day.applied_mm === 0 && !day.irrigation_registered) return 'No se registró riego';
+  return `${publishedMillimeters(day.applied_mm)} mm`;
+}
+
+function stressFollowupLabel(value: boolean | null): string {
+  if (value == null) return 'Desconocido';
+  return value ? 'En estrés' : 'Sin estrés';
+}
 
 export default function DashboardHistoryPage() {
   const {
@@ -108,6 +133,10 @@ export default function DashboardHistoryPage() {
   const [rainfallEvents, setRainfallEvents] = useState<RainfallEvent[]>([]);
   const [ndviHistory, setNdviHistory] = useState<NdviHistoryItem[]>([]);
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+  const [followupDays, setFollowupDays] = useState<RecommendationFollowupDay[]>([]);
+  const [followupError, setFollowupError] = useState<string | null>(null);
+  const [isLoadingFollowup, setIsLoadingFollowup] = useState(false);
+  const [reportSummary, setReportSummary] = useState<ReportsSummary | null>(null);
 
   // Export report dropdown state & ref
   const [isExportDropdownOpen, setIsExportDropdownOpen] = useState(false);
@@ -197,6 +226,9 @@ export default function DashboardHistoryPage() {
           ndvi: day.ndvi,
           kc: day.kc,
           kc_source: day.kc_source,
+          cycle_day: day.cycle_day,
+          kc_stage: day.kc_stage,
+          kc_stage_inferred: day.kc_stage_inferred,
           under_stress: day.under_stress,
           rain_source: day.rain_source,
         };
@@ -230,6 +262,28 @@ export default function DashboardHistoryPage() {
     });
     getNdviHistoryApi(fieldId, shiftFieldDate(dateFrom, -60), dateTo, undefined, false, true).then(items => {
       if (!isCancelled) setNdviHistory(items);
+    });
+    return () => { isCancelled = true; };
+  }, [fieldId, dateFrom, dateTo, historyReloadTrigger]);
+
+  useEffect(() => {
+    setFollowupDays([]);
+    setReportSummary(null);
+    setFollowupError(null);
+    if (fieldId == null) {
+      setIsLoadingFollowup(false);
+      return;
+    }
+    let isCancelled = false;
+    setIsLoadingFollowup(true);
+    getRecommendationFollowupApi(fieldId, dateFrom, dateTo).then(
+      (days) => { if (!isCancelled) setFollowupDays(days); },
+      (error) => {
+        if (!isCancelled) setFollowupError(error instanceof Error ? error.message : 'No se pudo cargar el seguimiento de la lámina.');
+      },
+    ).finally(() => { if (!isCancelled) setIsLoadingFollowup(false); });
+    getReportsSummaryApi(fieldId, dateFrom, dateTo).then((summary) => {
+      if (!isCancelled) setReportSummary(summary);
     });
     return () => { isCancelled = true; };
   }, [fieldId, dateFrom, dateTo, historyReloadTrigger]);
@@ -584,11 +638,14 @@ export default function DashboardHistoryPage() {
     ];
 
     const rows = lotsData.map((lot) => {
+      const snapshot = fieldSnapshots[lot.id];
       const agentState = isRefreshingAgents
         ? 'Actualizando'
-        : fieldSnapshots[lot.id]
+        : !snapshot
+        ? 'Incompleto'
+        : isLaminaSnapshotFresh(snapshot)
         ? 'OK'
-        : 'Incompleto';
+        : 'Sin datos';
 
       return [
         lot.name,
@@ -599,7 +656,7 @@ export default function DashboardHistoryPage() {
         lot.waterAvailableAU_pct,
         formatMetric(lot.waterAvailableAU_mm),
         formatMetric(lot.deficitDr_mm),
-        getSuggestedWater(lot),
+        getSuggestedWater(lot) ?? 'Sin datos',
         getDaysUntilStress(lot),
         lot.lastIrrigationDate !== '-' ? `${lot.lastIrrigationAmount_mm} mm (${lot.lastIrrigationDate})` : 'Sin registro',
         lot.lastRainDate !== '-' ? `${lot.lastRainAmount_mm} mm (${lot.lastRainDate})` : 'Sin registro',
@@ -622,6 +679,15 @@ export default function DashboardHistoryPage() {
     document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
   };
+
+  const followupTotals = reportFollowupTotals(reportSummary);
+  const recommendedTotalLabel = typeof followupTotals.totalRecommended === 'number'
+    ? followupTotals.totalRecommended.toLocaleString('es-AR', { maximumFractionDigits: 1 })
+    : '—';
+  const publishedDaysLabel = typeof followupTotals.publishedDays === 'number' ? String(followupTotals.publishedDays) : '—';
+  const irrigationDaysLabel = typeof followupTotals.irrigationDays === 'number' ? String(followupTotals.irrigationDays) : '—';
+  const latestHistoryDay = selectedLot?.timeline?.[selectedLot.timeline.length - 1];
+  const latestKcLine = latestHistoryDay ? describeTimelineKc(latestHistoryDay) : null;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -842,6 +908,36 @@ export default function DashboardHistoryPage() {
         />
       </div>
 
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
+        <KpiCard
+          title="Lámina publicada"
+          value={recommendedTotalLabel}
+          unit={typeof followupTotals.totalRecommended === 'number' ? 'mm' : undefined}
+          subtitle={followupTotals.totalRecommended === null ? 'Ningún día publicó lámina' : 'Suma de láminas publicadas'}
+          icon={<Scale className="h-5 w-5" />}
+          iconBgColor="bg-crop-50 text-crop-700 border border-crop-200/60"
+          isLoading={isLoadingFollowup}
+        />
+        <KpiCard
+          title="Días publicados"
+          value={publishedDaysLabel}
+          unit={typeof followupTotals.publishedDays === 'number' ? 'días' : undefined}
+          subtitle="Primera lámina segura de cada día"
+          icon={<CalendarCheck className="h-5 w-5" />}
+          iconBgColor="bg-emerald-50 text-emerald-700 border border-emerald-200/60"
+          isLoading={isLoadingFollowup}
+        />
+        <KpiCard
+          title="Días con riego cargado"
+          value={irrigationDaysLabel}
+          unit={typeof followupTotals.irrigationDays === 'number' ? 'días' : undefined}
+          subtitle="Al menos un riego cargado ese día"
+          icon={<ClipboardCheck className="h-5 w-5" />}
+          iconBgColor="bg-water-50 text-water-700 border border-water-200/60"
+          isLoading={isLoadingFollowup}
+        />
+      </div>
+
       {/* Historical balance evolution chart */}
       <div className="overflow-hidden rounded-[30px] border border-slate-900 bg-slate-950 p-6 text-white shadow-soft">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -850,6 +946,9 @@ export default function DashboardHistoryPage() {
             <h3 className="text-xl font-bold text-white mt-0.5">
               Curva de Balance Hídrico para el Período Seleccionado
             </h3>
+            {latestKcLine ? (
+              <p className="mt-1 text-sm text-emerald-200/90">Último día del período: {latestKcLine}</p>
+            ) : null}
           </div>
           {isLoadingHistory && (
             <span className="text-xs rounded-full bg-white/10 px-3 py-1 text-slate-300 animate-pulse">
@@ -903,10 +1002,8 @@ export default function DashboardHistoryPage() {
                                 <p className="text-emerald-400 font-semibold">Agua disponible (AU): {data.au_mm?.toFixed(1)} mm</p>
                                 <p className="text-amber-400 font-semibold">Agua faltante (Dr): {data.dr_mm?.toFixed(1)} mm</p>
                                 <p className="text-sky-300">Umbral antes de estrés (AFD/RAW): {(data.raw_mm || data.afd_mm)?.toFixed(1)} mm</p>
-                                {data.kc ? (
-                                  <p className="text-slate-350">
-                                    Coeficiente del cultivo (Kc): {data.kc} {data.kc_source ? `(${data.kc_source})` : ''}
-                                  </p>
+                                {describeTimelineKc(data) ? (
+                                  <p className="text-slate-300">{describeTimelineKc(data)}</p>
                                 ) : null}
                                 {data.irrigation_mm ? (
                                   <p className="text-cyan-300 font-bold mt-1 bg-cyan-500/20 px-2 py-0.5 rounded">
@@ -942,6 +1039,59 @@ export default function DashboardHistoryPage() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+      </div>
+
+      <div className="w-full overflow-hidden rounded-[28px] border border-slate-200/90 bg-white p-6 shadow-soft">
+        <div className="border-b border-slate-100 pb-4 mb-5">
+          <h3 className="text-base font-extrabold text-slate-950">Recomendación y riego aplicado</h3>
+          <p className="mt-1 text-xs font-medium text-slate-500">
+            Una fila por día. La lámina es la primera recomendación segura: un refresh posterior no la pisa. Si no se publicó, recomendado y diferencia quedan en blanco. 0 es una orden de no regar. El estrés desconocido es un día que todavía no está en el historial hídrico.
+          </p>
+        </div>
+        {followupError && <p role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{followupError}</p>}
+        {isLoadingFollowup ? (
+          <TableSkeleton rows={5} cols={5} />
+        ) : followupError ? null : followupDays.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">No hay días de seguimiento para el período seleccionado.</p>
+        ) : (
+          <div className="max-h-[480px] overflow-auto rounded-2xl border border-slate-200/80">
+            <table className="w-full min-w-[720px] border-collapse text-left">
+              <thead className="sticky top-0 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-3 py-2.5">Fecha</th>
+                  <th className="px-3 py-2.5">Recomendado</th>
+                  <th className="px-3 py-2.5">Aplicado</th>
+                  <th className="px-3 py-2.5">Diferencia</th>
+                  <th className="px-3 py-2.5">Estrés</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {followupDays.map((day) => {
+                  const recommended = day.recommended_mm == null ? '' : `${publishedMillimeters(day.recommended_mm)} mm`;
+                  const difference = day.recommended_mm == null || day.difference_mm == null ? '' : `${publishedMillimeters(day.difference_mm)} mm`;
+                  const stress = stressFollowupLabel(day.under_stress);
+                  return (
+                    <tr key={day.date} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-2.5 font-bold text-slate-900">{formatDate(day.date)}</td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-800">{recommended}</td>
+                      <td className="px-3 py-2.5 text-slate-700">{appliedFollowupLabel(day)}</td>
+                      <td className={`px-3 py-2.5 font-semibold ${day.difference_mm != null && day.difference_mm > 0 ? 'text-amber-700' : 'text-slate-800'}`}>{difference}</td>
+                      <td className="px-3 py-2.5">
+                        <span className={`inline-block rounded-lg px-2 py-0.5 text-[11px] font-extrabold ${
+                          day.under_stress == null
+                            ? 'bg-slate-100 text-slate-600'
+                            : day.under_stress
+                            ? 'bg-rose-50 text-rose-800'
+                            : 'bg-emerald-50 text-emerald-800'
+                        }`}>{stress}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

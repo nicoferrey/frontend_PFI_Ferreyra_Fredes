@@ -27,6 +27,28 @@ export function fieldEventTime(value: string): string {
   }).format(new Date(value));
 }
 
+/** "balance del 9/12, 06:10" from a UTC instant, shown in Argentina. */
+export function formatBalanceStamp(generatedAt: string | null | undefined): string | null {
+  if (!generatedAt) return null;
+  const parsed = new Date(generatedAt);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: FIELD_TIMEZONE,
+    day: 'numeric',
+    month: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(parsed);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value;
+  const day = part('day');
+  const month = part('month');
+  const hour = part('hour');
+  const minute = part('minute');
+  if (!day || !month || !hour || !minute) return null;
+  return `balance del ${Number(day)}/${Number(month)}, ${hour}:${minute}`;
+}
+
 export function fieldDateTimeIso(date: string, time: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
     throw new Error('Fecha u hora inválida.');

@@ -18,7 +18,6 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
-  Clock,
   CloudRain,
   Download,
   Droplet,
@@ -43,6 +42,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { FieldAgentSnapshot, NdviPreview, getNdviPreviewApi } from '@/lib/api';
+import { describeKcContext, describeTimelineKc, kcSourceLabel, kcStageLabel } from '@/lib/kc';
 import { ModalPortal } from '@/components/modal-portal';
 import { CustomDatePicker } from '@/components/custom-date-picker';
 import { CustomSelect } from '@/components/custom-select';
@@ -194,7 +194,11 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
       'Riego_mm',
       'Lluvia_mm',
       'Vigor_satelital_NDVI',
-      'Coeficiente_cultivo_Kc'
+      'Coeficiente_cultivo_Kc',
+      'Origen_Kc',
+      'Dia_de_ciclo',
+      'Etapa_Kc',
+      'Etapa_que_daria_la_fecha'
     ];
 
     const rows = lot.timeline.map((item) => [
@@ -207,7 +211,11 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
       item.irrigation_mm ?? '',
       item.rain_mm ?? '',
       item.ndvi ?? '',
-      item.kc ?? ''
+      item.kc ?? '',
+      kcSourceLabel(item.kc_source) ?? '',
+      item.cycle_day ?? '',
+      kcStageLabel(item.kc_stage) ?? '',
+      kcStageLabel(item.kc_stage_inferred) ?? ''
     ]);
 
     const csvContent =
@@ -277,7 +285,10 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Cultivo: <strong className="text-slate-800 dark:text-slate-200">{lot.crop}</strong> &bull; Superficie: <strong>{lot.areaHa} ha</strong> &bull; Sistema: <strong>{lot.irrigationSystem}</strong> &bull; Suelo: <strong>{lot.soilType}</strong>
             </p>
-            <p className="mt-1 text-xs text-slate-500">Balance modelado de {lot.hydricStateDate || 'fecha no disponible'} · {lot.hydricStateIsCurrent ? 'Vigente según los datos disponibles' : 'No representa el estado actual'}. No es una medición de sensores.</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {lot.balanceLabel ?? 'Sin cálculo de balance'}
+              {lot.hydricStateIsCurrent ? '' : ' · lámina en Sin datos'}. No es una medición de sensores.
+            </p>
           </div>
 
           {/* Action Buttons: Registrar Riego & Exportar */}
@@ -323,9 +334,11 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
               <Droplet className="h-3.5 w-3.5 text-water-600" />
             </div>
             <p className="mt-1.5 text-xl font-extrabold text-slate-900 dark:text-white">
-              {suggestedWaterMm ?? '-'} <span className="text-xs font-medium text-slate-500">mm</span>
+              {suggestedWaterMm === null ? 'Sin datos' : <>{suggestedWaterMm} <span className="text-xs font-medium text-slate-500">mm</span></>}
             </p>
-            <span className="text-[10px] text-slate-400">A aplicar si se decide regar</span>
+            <span className="text-[10px] text-slate-400">
+              {suggestedWaterMm === null ? 'Sin lámina vigente para hoy' : 'A aplicar si se decide regar'}
+            </span>
           </div>
 
           {/* 3. Días hasta estrés */}
@@ -335,7 +348,7 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
               <Timer className="h-3.5 w-3.5 text-amber-500" />
             </div>
             <p className="mt-1.5 text-xl font-extrabold text-slate-900 dark:text-white">
-              {daysUntilStress ?? '-'} <span className="text-xs font-medium text-slate-500">días</span>
+              {daysUntilStress === null ? 'Sin datos' : <>{daysUntilStress} <span className="text-xs font-medium text-slate-500">días</span></>}
             </p>
             <span className="text-[10px] text-slate-400">Estimación lineal sin nuevos aportes, con consumo medio del período</span>
           </div>
@@ -379,6 +392,27 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
             })()}
           </div>
 
+          <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Coeficiente del cultivo (Kc)</span>
+              <Leaf className="h-3.5 w-3.5 text-crop-600" />
+            </div>
+            <p className="mt-1.5 text-xl font-extrabold text-slate-900 dark:text-white">
+              {lot.kcSatellite == null ? 'Sin dato' : formatMetric(lot.kcSatellite, 2)}
+            </p>
+            <span className="text-[10px] font-semibold leading-snug text-slate-500 dark:text-slate-400">
+              {lot.kcSatellite == null
+                ? 'El balance vigente todavía no trae el coeficiente'
+                : describeKcContext({
+                    kc: lot.kcSatellite,
+                    kcSource: lot.kcSource,
+                    cycleDay: lot.kcCycleDay,
+                    kcStage: lot.kcStage,
+                    kcStageInferred: lot.kcStageInferred,
+                  }) || 'Coeficiente del balance'}
+            </span>
+          </div>
+
           {/* 6. Consumo del cultivo */}
           <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
@@ -404,16 +438,14 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
             </div>
           </div>
 
-          {/* 8. Ventana recomendada para bombeo */}
           <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Ventana bombeo</span>
-              <Clock className="h-3.5 w-3.5 text-sky-600" />
+              <span>Publicación de la lámina</span>
+              <ShieldAlert className="h-3.5 w-3.5 text-sky-600" />
             </div>
-            <p className="mt-1.5 text-xl font-extrabold text-slate-900 dark:text-white">
+            <p className="mt-1.5 text-sm font-semibold leading-snug text-slate-900 dark:text-white">
               {lot.pumpingWindow}
             </p>
-            <span className="text-[10px] text-water-600 font-medium">Tarifa eléctrica valle</span>
           </div>
 
           {/* 9. Último riego registrado */}
@@ -543,10 +575,8 @@ export function LotDetailView({ lot, snapshot, onRegisterIrrigation, className =
                               <p className="text-emerald-400 font-semibold">Agua disponible (AU): {data.au_mm} mm</p>
                               <p className="text-amber-400 font-semibold">Agua faltante (Dr): {data.dr_mm} mm</p>
                               <p className="text-sky-300">Umbral antes de estrés (AFD/RAW): {data.raw_mm || data.afd_mm} mm</p>
-                              {data.kc ? (
-                                <p className="text-slate-300">
-                                  Coeficiente del cultivo (Kc): {data.kc} {data.kc_source ? `(${data.kc_source})` : ''}
-                                </p>
+                              {describeTimelineKc(data) ? (
+                                <p className="text-slate-300">{describeTimelineKc(data)}</p>
                               ) : null}
                               {data.irrigation_mm ? (
                                 <p className="text-cyan-300 font-bold mt-1 bg-cyan-500/20 px-2 py-0.5 rounded">
