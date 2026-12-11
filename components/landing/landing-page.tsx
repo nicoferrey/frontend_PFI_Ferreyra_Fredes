@@ -154,6 +154,8 @@ const PLANS = [
     description: 'Para probar el tablero con tu primer establecimiento.',
     monthly: 0,
     yearly: 0,
+    perFieldMonthly: 0,
+    perFieldYearly: 0,
     cta: 'Empezar gratis',
     href: '/login?mode=signup',
     featured: false,
@@ -169,8 +171,10 @@ const PLANS = [
     id: 'productor',
     name: 'Productor',
     description: 'La operación diaria de un campo que decide con datos.',
-    monthly: 49,
-    yearly: 39,
+    monthly: 79,
+    yearly: 63,
+    perFieldMonthly: 0,
+    perFieldYearly: 0,
     cta: 'Elegir Productor',
     href: '/login?mode=signup',
     featured: true,
@@ -178,17 +182,19 @@ const PLANS = [
       'Hasta 20 lotes',
       'Sentinel-2 NDVI / NDWI real',
       'Balance FAO-56 calibrado',
-      'Alertas WhatsApp',
+      'Alertas proactivas',
       'Historial, reportes y equipo',
     ],
   },
   {
-    id: 'cooperativa',
-    name: 'Cooperativa',
+    id: 'asesor',
+    name: 'Asesor',
     description: 'Varios campos, roles y un mismo criterio agronómico.',
-    monthly: 129,
-    yearly: 99,
-    cta: 'Hablar con el equipo',
+    monthly: 99,
+    yearly: 79,
+    perFieldMonthly: 65,
+    perFieldYearly: 52,
+    cta: 'Elegir Asesor',
     href: '/login?mode=signup',
     featured: false,
     features: [
@@ -224,7 +230,7 @@ const FAQS = [
   },
   {
     q: '¿Puedo cancelar o cambiar de plan cuando quiera?',
-    a: 'Sí. El plan Semilla es gratuito y permanente. Productor y Cooperativa se pueden cambiar o cancelar al cierre del período facturado, sin permanencia mínima.',
+    a: 'Sí. El plan Semilla es gratuito y permanente. Productor y Asesor se pueden cambiar o cancelar al cierre del período facturado, sin permanencia mínima.',
   },
 ];
 
@@ -245,6 +251,7 @@ export function LandingPage() {
       PLANS.map((plan) => ({
         ...plan,
         amount: yearly ? plan.yearly : plan.monthly,
+        perField: yearly ? plan.perFieldYearly : plan.perFieldMonthly,
       })),
     [yearly]
   );
@@ -505,12 +512,19 @@ export function LandingPage() {
                   )}
                   <h3 className="text-xl font-black">{plan.name}</h3>
                   <p className={`mt-1 text-sm ${plan.featured ? 'text-slate-300' : 'text-slate-600'}`}>{plan.description}</p>
-                  <div className="mt-5 flex items-end gap-1">
-                    <span className="text-4xl font-black tracking-tight">{plan.amount === 0 ? 'Gratis' : `USD ${plan.amount}`}</span>
-                    {plan.amount > 0 && (
-                      <span className={`mb-1 text-xs font-bold ${plan.featured ? 'text-slate-400' : 'text-slate-500'}`}>
-                        /mes
-                      </span>
+                  <div className="mt-5">
+                    <div className="flex items-end gap-1">
+                      <span className="text-4xl font-black tracking-tight">{plan.amount === 0 ? 'Gratis' : `USD ${plan.amount}`}</span>
+                      {plan.amount > 0 && (
+                        <span className={`mb-1 text-xs font-bold ${plan.featured ? 'text-slate-400' : 'text-slate-500'}`}>
+                          /mes
+                        </span>
+                      )}
+                    </div>
+                    {plan.perField > 0 && (
+                      <p className={`mt-1 text-sm font-bold ${plan.featured ? 'text-slate-300' : 'text-slate-600'}`}>
+                        + USD {plan.perField} campo
+                      </p>
                     )}
                   </div>
                   <ul className="mt-6 flex-1 space-y-2.5">
