@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { 
@@ -11,11 +11,11 @@ import {
 import InteractiveOnboardingMap from './interactive-onboarding-map';
 import { CustomDialog } from './custom-dialog';
 import { createFieldApi, updateFieldApi, deleteFieldApi } from '@/lib/api';
+import type { CreateFieldPayload } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
 interface Lot {
   id: string;
-  persisted?: boolean;
   name: string;
   polygon: [number, number][];
   area: number;
@@ -45,6 +45,54 @@ const PRESET_REGIONS = [
 ];
 
 const AUTO_SOIL_ID = 'AUTO';
+
+function lotToPayload(lot: Lot, defaultName: string): CreateFieldPayload {
+  // Convert [lat, lng] to standard GeoJSON [lng, lat]
+  const geojsonCoords = lot.polygon.map(([lat, lng]) => [lng, lat]);
+
+  // Ensure closed ring in GeoJSON polygon
+  if (geojsonCoords.length > 0) {
+    const first = geojsonCoords[0];
+    const last = geojsonCoords[geojsonCoords.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) {
+      geojsonCoords.push([first[0], first[1]]);
+    }
+  }
+
+  const usesMeasuredWater = lot.initialWaterSource === 'MEASURED';
+  return {
+    name: lot.name || defaultName,
+    geometry_geojson: {
+      type: 'Polygon',
+      coordinates: [geojsonCoords]
+    },
+    area_ha: parseFloat(lot.area.toFixed(2)),
+    soil_type: lot.soil === AUTO_SOIL_ID ? null : lot.soil,
+    estimate_soil: lot.soil === AUTO_SOIL_ID,
+    crop_type: lot.crop,
+    irrigation_system: lot.irrigation,
+    initial_available_water_pct: usesMeasuredWater ? null : lot.initialWaterPct ?? null,
+    initial_available_water_mm: usesMeasuredWater ? lot.initialWaterMm ?? null : null,
+    initial_water_source: lot.initialWaterSource || 'UNKNOWN',
+    sowing_date: lot.sowingDate || null,
+    emergence_date: lot.emergenceDate || null,
+    expected_harvest_date: lot.expectedHarvestDate || null,
+    phenological_stage: lot.phenologicalStage || null
+  };
+}
+
+function changedLotFields(
+  previous: CreateFieldPayload,
+  next: CreateFieldPayload,
+): Partial<CreateFieldPayload> {
+  return Object.fromEntries(
+    (Object.keys(next) as Array<keyof CreateFieldPayload>)
+      .filter((key) => key === 'geometry_geojson'
+        ? JSON.stringify(previous.geometry_geojson) !== JSON.stringify(next.geometry_geojson)
+        : previous[key] !== next[key])
+      .map((key) => [key, next[key]]),
+  );
+}
 
 function formatSaveError(data: any): string {
   const detail = data?.detail;
@@ -233,6 +281,7 @@ export default function OnboardingWizard() {
   // States
   const [center, setCenter] = useState<[number, number]>([-39.0267, -67.5750]); // Default: Alto Valle (Río Negro)
   const [lots, setLots] = useState<Lot[]>([]);
+  const savedLots = useRef(new Map<string, Lot>());
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
   const [drawingVertices, setDrawingVertices] = useState<[number, number][]>([]);
 
@@ -289,7 +338,6 @@ export default function OnboardingWizard() {
         }
         return {
           id: String(f.id),
-          persisted: true,
           name: f.name,
           polygon: coords,
           area: f.area_ha,
@@ -310,6 +358,7 @@ export default function OnboardingWizard() {
         };
       });
 
+      savedLots.current = new Map(mappedLots.map((lot) => [lot.id, lot]));
       setLots(mappedLots);
 
       // Center the map on the first field coordinates
@@ -491,66 +540,36 @@ export default function OnboardingWizard() {
 
     // Persist each lot to the backend database via POST/PATCH/DELETE
     try {
-      const existingFieldIds = auth.fields?.map((f) => String(f.id)) || [];
-      const currentLotIds = lots.map((l) => String(l.id));
-      const deletedFieldIds = existingFieldIds.filter((id) => !currentLotIds.includes(id));
+      const currentLotIds = new Set(lots.map((lot) => lot.id));
+      const deletedFieldIds = Array.from(savedLots.current.keys()).filter((id) => !currentLotIds.has(id));
 
       // Save desired lots first. Failed creation must not delete existing lots.
       for (const [idx, lot] of lots.entries()) {
-        // Convert [lat, lng] to standard GeoJSON [lng, lat]
-        const geojsonCoords = lot.polygon.map(([lat, lng]) => [lng, lat]);
-        
-        // Ensure closed ring in GeoJSON polygon
-        if (geojsonCoords.length > 0) {
-          const first = geojsonCoords[0];
-          const last = geojsonCoords[geojsonCoords.length - 1];
-          if (first[0] !== last[0] || first[1] !== last[1]) {
-            geojsonCoords.push([first[0], first[1]]);
-          }
-        }
-
-        const usesMeasuredWater = lot.initialWaterSource === 'MEASURED';
-        const payload = {
-          name: lot.name || `Lote ${idx + 1}`,
-          geometry_geojson: {
-            type: 'Polygon' as const,
-            coordinates: [geojsonCoords]
-          },
-          area_ha: parseFloat(lot.area.toFixed(2)),
-          soil_type: lot.soil === AUTO_SOIL_ID ? null : lot.soil,
-          estimate_soil: lot.soil === AUTO_SOIL_ID,
-          crop_type: lot.crop,
-          irrigation_system: lot.irrigation,
-          initial_available_water_pct: usesMeasuredWater ? null : lot.initialWaterPct ?? null,
-          initial_available_water_mm: usesMeasuredWater ? lot.initialWaterMm ?? null : null,
-          initial_water_source: lot.initialWaterSource || 'UNKNOWN',
-          sowing_date: lot.sowingDate || null,
-          emergence_date: lot.emergenceDate || null,
-          expected_harvest_date: lot.expectedHarvestDate || null,
-          phenological_stage: lot.phenologicalStage || null
-        };
-
-        const isExisting = lot.persisted || existingFieldIds.includes(String(lot.id));
-        if (isExisting) {
-          const result = await updateFieldApi(lot.id, payload);
+        const payload = lotToPayload(lot, `Lote ${idx + 1}`);
+        const previous = savedLots.current.get(lot.id);
+        if (previous) {
+          const changes = changedLotFields(lotToPayload(previous, previous.name), payload);
+          if (!Object.keys(changes).length) continue;
+          const result = await updateFieldApi(lot.id, changes);
           if (!result.ok) {
             throw new Error(`No se pudo guardar ${lot.name}: ${formatSaveError(result.data)}`);
           }
+          savedLots.current.set(lot.id, lot);
         } else {
           const result = await createFieldApi(payload);
-          if (result.ok && result.data?.id) {
-            // Keep the persisted ID if a later lot fails, so retry is a PATCH,
-            // not a second POST that duplicates the successful first lot.
-            setLots((current) => current.map((item) => item.id === lot.id ? { ...item, id: String(result.data.id), persisted: true } : item));
-            if (selectedLotId === lot.id) setSelectedLotId(String(result.data.id));
-          } else {
+          if (!result.ok || !result.data?.id) {
             throw new Error(`No se pudo guardar ${lot.name}: ${formatSaveError(result.data)}`);
           }
+          const savedLot = { ...lot, id: String(result.data.id), name: payload.name };
+          savedLots.current.set(savedLot.id, savedLot);
+          setLots((current) => current.map((item) => item.id === lot.id ? savedLot : item));
+          if (selectedLotId === lot.id) setSelectedLotId(savedLot.id);
         }
       }
 
-      for (const idToDelete of deletedFieldIds) {
-        if (!await deleteFieldApi(idToDelete)) throw new Error('No se pudo eliminar uno de los lotes. No se completó la configuración.');
+      for (const id of deletedFieldIds) {
+        if (!await deleteFieldApi(id)) throw new Error('No se pudo eliminar uno de los lotes. No se completó la configuración.');
+        savedLots.current.delete(id);
       }
 
       await auth.refreshProfile();
@@ -579,7 +598,7 @@ export default function OnboardingWizard() {
             {isSaved ? '¡Configuración guardada!' : 'Guardando configuración...'}
           </h2>
           <p className="text-slate-500 mt-3 max-w-md leading-relaxed text-sm">
-            Los lotes quedaron guardados. El balance anterior quedó vencido y se recalcula al abrir el tablero.
+            Guardando los lotes nuevos y los cambios de configuración.
           </p>
         </div>
       )}
